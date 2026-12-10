@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {
+  initialState, legalMoves, applyMove, winner, chooseMove, countPieces,
+  RED, BLACK, DRAW,
+} from '../src/engine.js';
+
+const empty = () => new Array(64).fill(null);
+const at = (row, col) => row * 8 + col;
+
+// Posición inicial: 12 fichas por lado y 7 jugadas posibles para las rojas.
+let s = initialState();
+assert.deepEqual(countPieces(s.board), { r: 12, b: 12 });
+assert.equal(legalMoves(s).length, 7);
+assert.equal(winner(s), null);
+
+// Captura obligatoria: si hay captura, es la única jugada.
+let b = empty();
+b[at(5, 2)] = 'r'; b[at(4, 3)] = 'b'; b[at(5, 6)] = 'r'; b[at(0, 1)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+let moves = legalMoves(s);
+assert.equal(moves.length, 1);
+assert.deepEqual(moves[0], { from: at(5, 2), to: at(3, 4), captured: at(4, 3) });
+
+// Los peones no capturan hacia atrás.
+b = empty();
+b[at(3, 2)] = 'r'; b[at(4, 3)] = 'b'; b[at(0, 7)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+assert.ok(legalMoves(s).every((m) => m.captured === null));
+
+// Salto doble: el turno no cambia hasta terminar la cadena.
+b = empty();
+b[at(7, 0)] = 'r'; b[at(6, 1)] = 'b'; b[at(4, 3)] = 'b'; b[at(0, 7)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+s = applyMove(s, legalMoves(s)[0]);
+assert.equal(s.turn, RED);
+assert.equal(s.chain, at(5, 2));
+assert.equal(legalMoves(s).length, 1);
+s = applyMove(s, legalMoves(s)[0]);
+assert.equal(s.turn, BLACK);
+assert.equal(s.chain, null);
+assert.deepEqual(countPieces(s.board), { r: 1, b: 1 });
+
+// Coronación, y la coronación termina el turno aunque hubiera otra captura.
+b = empty();
+b[at(2, 1)] = 'r'; b[at(1, 2)] = 'b'; b[at(1, 4)] = 'b'; b[at(7, 0)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+s = applyMove(s, legalMoves(s)[0]);
+assert.equal(s.board[at(0, 3)], 'R');
+assert.equal(s.turn, BLACK);
+
+// La dama se mueve y captura hacia atrás.
+b = empty();
+b[at(2, 3)] = 'R'; b[at(3, 4)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+assert.deepEqual(legalMoves(s), [{ from: at(2, 3), to: at(4, 5), captured: at(3, 4) }]);
+
+// Sin jugadas (bloqueado o sin fichas) = derrota.
+b = empty();
+b[at(0, 1)] = 'b'; b[at(1, 0)] = 'r'; b[at(1, 2)] = 'r'; b[at(2, 3)] = 'r';
+s = { board: b, turn: BLACK, chain: null, quiet: 0 };
+assert.equal(winner(s), RED);
+
+// Tablas por repetición de jugadas de dama sin capturas.
+b = empty();
+b[at(0, 1)] = 'B'; b[at(7, 6)] = 'R';
+s = { board: b, turn: RED, chain: null, quiet: 80 };
+assert.equal(winner(s), DRAW);
+
+// La CPU toma una captura gratis y evita regalar fichas.
+b = empty();
+b[at(2, 3)] = 'b'; b[at(3, 4)] = 'r'; b[at(7, 0)] = 'r'; b[at(0, 7)] = 'b';
+s = { board: b, turn: BLACK, chain: null, quiet: 0 };
+assert.equal(chooseMove(s).captured, at(3, 4));
+
+// Partidas completas CPU contra CPU: siempre terminan, sin estados inválidos.
+let seed = 12345;
+const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+let slowest = 0;
+for (let game = 0; game < 6; game++) {
+  s = initialState();
+  let plies = 0;
+  while (winner(s) === null) {
+    const t = Date.now();
+    const move = chooseMove(s, game < 2 ? 6 : 3, rand);
+    slowest = Math.max(slowest, Date.now() - t);
+    assert.ok(legalMoves(s).some((m) => m.from === move.from && m.to === move.to));
+    s = applyMove(s, move);
+    const c = countPieces(s.board);
+    assert.ok(c.r <= 12 && c.b <= 12);
+    assert.ok(++plies < 2000, 'la partida no termina');
+  }
+  console.log(`partida ${game + 1}: ${winner(s)} en ${plies} jugadas`);
+}
+console.log(`jugada más lenta de la CPU: ${slowest} ms`);
+console.log('OK');
