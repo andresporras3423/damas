@@ -22,6 +22,11 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "backgroundColor": "#1c1714"
+    "backgroundColor": "#1c1714",
+    "extra": {
+      "eas": {
+        "projectId": "131e9578-911f-4df7-9354-2ed2aed55ec3"
+      }
+    }
   }
 }
