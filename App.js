@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   BLACK, DRAW, RED, SIZE,
-  applyMove, chooseMove, countPieces, initialState, isDark, isKing, legalMoves, ownerOf, winner,
+  applyMove, chooseMove, countPieces, drawReason, initialState, isDark, isKing, legalMoves, ownerOf, winner,
 } from './src/engine';
 
 const CPU = BLACK;
@@ -101,7 +101,9 @@ function Game() {
   };
 
   let status;
-  if (result === DRAW) status = 'Tablas';
+  if (result === DRAW) {
+    status = drawReason(state) === 'repetition' ? 'Tablas por repetición' : 'Tablas: 40 jugadas sin capturas';
+  }
   else if (result !== null) {
     status = mode === 'cpu' ? (result === CPU ? 'Ganó la CPU' : '¡Ganaste!') : `¡Ganan las ${NAMES[result].toLowerCase()}!`;
   } else if (cpuTurn) status = 'La CPU está pensando…';

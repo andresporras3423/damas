@@ -25,7 +25,20 @@ export function initialState() {
       else if (row > 4) board[row * SIZE + col] = RED;
     }
   }
-  return { board, turn: RED, chain: null, quiet: 0 };
+  return { board, turn: RED, chain: null, quiet: 0, reps: { [positionKey(board, RED)]: 1 } };
+}
+
+// Identifica una posición (tablero + turno) para detectar repeticiones.
+export function positionKey(board, turn) {
+  let key = turn;
+  for (let i = 0; i < board.length; i++) key += board[i] || '.';
+  return key;
+}
+
+// Veces que la posición actual ha aparecido en la partida.
+function repetitions(state) {
+  if (state.chain !== null || !state.reps) return 1;
+  return state.reps[positionKey(state.board, state.turn)] || 1;
 }
 
 function directions(piece) {
@@ -98,19 +111,35 @@ export function applyMove(state, move) {
   if (crowned) piece = piece.toUpperCase();
   board[move.to] = piece;
 
-  const quiet = move.captured === null && wasKing ? state.quiet + 1 : 0;
+  const reversible = move.captured === null && wasKing;
+  const quiet = reversible ? state.quiet + 1 : 0;
 
   // Si capturó y puede seguir capturando (sin haber coronado), sigue su turno.
   if (move.captured !== null && !crowned && capturesFrom(board, move.to).length > 0) {
-    return { board, turn: state.turn, chain: move.to, quiet };
+    return { board, turn: state.turn, chain: move.to, quiet, reps: {} };
   }
-  return { board, turn: opponent(state.turn), chain: null, quiet };
+
+  // Tras una captura o un avance de peón ninguna posición anterior puede
+  // repetirse, así que el registro de repeticiones empieza de cero.
+  const turn = opponent(state.turn);
+  const key = positionKey(board, turn);
+  const previous = reversible && state.reps ? state.reps : {};
+  const reps = { ...previous, [key]: (previous[key] || 0) + 1 };
+  return { board, turn, chain: null, quiet, reps };
 }
 
 // Devuelve RED, BLACK, DRAW o null si la partida sigue.
 export function winner(state) {
   if (legalMoves(state).length === 0) return opponent(state.turn);
-  if (state.quiet >= QUIET_LIMIT) return DRAW;
+  if (drawReason(state)) return DRAW;
+  return null;
+}
+
+// Motivo de las tablas: 'repetition' (la misma posición tres veces),
+// 'quiet' (40 jugadas por lado sin capturas ni avances de peón) o null.
+export function drawReason(state) {
+  if (repetitions(state) >= 3) return 'repetition';
+  if (state.quiet >= QUIET_LIMIT) return 'quiet';
   return null;
 }
 
@@ -124,9 +153,11 @@ export function countPieces(board) {
 
 function evaluate(board, me) {
   let score = 0;
+  const pieces = [];
   for (let i = 0; i < board.length; i++) {
     const piece = board[i];
     if (!piece) continue;
+    pieces.push(i);
     const row = Math.floor(i / SIZE);
     const col = i % SIZE;
     let value;
@@ -141,6 +172,27 @@ function evaluate(board, me) {
     if (col >= 2 && col <= 5 && row >= 2 && row <= 5) value += 4;
     score += ownerOf(piece) === me ? value : -value;
   }
+
+  // En finales, quien va ganando debe acercar sus damas al rival en vez de
+  // dar vueltas; quien va perdiendo prefiere mantenerse lejos.
+  if (pieces.length <= 8 && score !== 0) {
+    const ahead = score > 0 ? me : opponent(me);
+    let distance = 0;
+    for (const i of pieces) {
+      if (ownerOf(board[i]) !== ahead || !isKing(board[i])) continue;
+      let nearest = SIZE;
+      for (const j of pieces) {
+        if (ownerOf(board[j]) === ahead) continue;
+        const d = Math.max(
+          Math.abs(Math.floor(i / SIZE) - Math.floor(j / SIZE)),
+          Math.abs((i % SIZE) - (j % SIZE)),
+        );
+        if (d < nearest) nearest = d;
+      }
+      distance += nearest;
+    }
+    score += (score > 0 ? -1 : 1) * distance * 3;
+  }
   return score;
 }
 
@@ -150,7 +202,9 @@ function search(state, depth, alpha, beta, me) {
     // Quien no puede mover pierde; se prefiere ganar pronto y perder tarde.
     return state.turn === me ? -100000 - depth : 100000 + depth;
   }
-  if (state.quiet >= QUIET_LIMIT) return 0;
+  // Una posición ya vista cuenta como tablas: así la CPU evita repetir
+  // cuando va ganando y busca la repetición cuando va perdiendo.
+  if (state.quiet >= QUIET_LIMIT || repetitions(state) >= 2) return 0;
   if (depth <= 0 && state.chain === null) return evaluate(state.board, me);
 
   if (state.turn === me) {
