@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import {
-  initialState, legalMoves, applyMove, winner, chooseMove, countPieces, endReason, losesByRepetition, positionKey,
+  initialState, legalMoves, applyMove, winner, countPieces, endReason, losesByRepetition, positionKey,
   RED, BLACK, DRAW, SIZE,
 } from '../src/engine.js';
+import { chooseMove, fastMoves } from '../src/ai.js';
+
+const slowMoves = (state) => legalMoves(state)
+  .map((m) => `${m.from}-${m.to}-${m.captured === null ? 'x' : m.captured}`).sort();
 
 const empty = () => new Array(SIZE * SIZE).fill(null);
 const at = (row, col) => row * SIZE + col;
@@ -130,6 +134,15 @@ let endgame = 0;
 while (winner(s) === null && endgame < 200) { s = applyMove(s, chooseMove(s)); endgame++; }
 console.log(`final 2 damas vs 1: ${winner(s)} (${endReason(s)}) en ${endgame} jugadas`);
 
+// No evalúa en mitad de un intercambio: aun mirando una sola jugada, la
+// CPU ve que avanzar a (5,4) regala la ficha, porque la búsqueda sigue
+// mientras haya capturas pendientes.
+b = empty();
+b[at(6, 3)] = 'r'; b[at(9, 8)] = 'r'; b[at(4, 5)] = 'b'; b[at(0, 1)] = 'b';
+s = { board: b, turn: RED, chain: null, quiet: 0 };
+assert.ok(legalMoves(s).some((m) => m.to === at(5, 4)));
+for (let i = 0; i < 20; i++) assert.notEqual(chooseMove(s, 1, Math.random, Infinity).to, at(5, 4));
+
 // La CPU toma una captura gratis y evita regalar fichas.
 b = empty();
 b[at(2, 3)] = 'b'; b[at(3, 4)] = 'r'; b[at(7, 0)] = 'r'; b[at(0, 7)] = 'b';
@@ -147,6 +160,8 @@ for (let game = 0; game < 6; game++) {
     const t = Date.now();
     const move = chooseMove(s, game < 2 ? 8 : 4, rand, game < 2 ? 700 : Infinity);
     slowest = Math.max(slowest, Date.now() - t);
+    // El generador rápido de la CPU debe coincidir siempre con las reglas.
+    assert.deepEqual(fastMoves(s), slowMoves(s));
     assert.ok(legalMoves(s).some((m) => m.from === move.from && m.to === move.to));
     s = applyMove(s, move);
     const c = countPieces(s.board);

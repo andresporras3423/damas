@@ -4,9 +4,10 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   BLACK, DRAW, RED, SIZE,
-  applyMove, chooseMove, countPieces, endReason, initialState, isDark, isKing, legalMoves, losesByRepetition, ownerOf,
+  applyMove, countPieces, endReason, initialState, isDark, isKing, legalMoves, losesByRepetition, ownerOf,
   winner,
 } from './src/engine';
+import { chooseMove } from './src/ai';
 
 const CPU = BLACK;
 const NAMES = { r: 'Rojas', b: 'Negras' };

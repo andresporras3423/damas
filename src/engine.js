@@ -100,9 +100,7 @@ export function legalMoves(state) {
   return captures.length > 0 ? captures : steps;
 }
 
-// trackReps = false omite el registro de repeticiones (la búsqueda de la CPU
-// lleva su propia cuenta, más barata).
-export function applyMove(state, move, trackReps = true) {
+export function applyMove(state, move) {
   const board = state.board.slice();
   let piece = board[move.from];
   const wasKing = isKing(piece);
@@ -126,7 +124,6 @@ export function applyMove(state, move, trackReps = true) {
   // Tras una captura o un avance de peón ninguna posición anterior puede
   // repetirse, así que el registro de repeticiones empieza de cero.
   const turn = opponent(state.turn);
-  if (!trackReps) return { board, turn, chain: null, quiet, reps: null };
   const key = positionKey(board, turn);
   const previous = reversible && state.reps ? state.reps : {};
   const reps = { ...previous, [key]: (previous[key] || 0) + 1 };
@@ -163,156 +160,4 @@ export function countPieces(board) {
   const counts = { r: 0, b: 0 };
   for (const piece of board) if (piece) counts[ownerOf(piece)]++;
   return counts;
-}
-
-// ---------- CPU: minimax con poda alfa-beta ----------
-
-function evaluate(board, me) {
-  let score = 0;
-  const pieces = [];
-  for (let i = 0; i < board.length; i++) {
-    const piece = board[i];
-    if (!piece) continue;
-    pieces.push(i);
-    const row = Math.floor(i / SIZE);
-    const col = i % SIZE;
-    let value;
-    if (isKing(piece)) {
-      value = 175;
-    } else {
-      const advance = ownerOf(piece) === RED ? SIZE - 1 - row : row;
-      value = 100 + advance * 4;
-      // Mantener la fila de atrás dificulta que el rival corone.
-      if (advance === 0) value += 8;
-    }
-    if (col >= 2 && col <= SIZE - 3 && row >= 2 && row <= SIZE - 3) value += 4;
-    score += ownerOf(piece) === me ? value : -value;
-  }
-
-  // En finales, quien va ganando debe acercar sus damas al rival en vez de
-  // dar vueltas; quien va perdiendo prefiere mantenerse lejos.
-  if (pieces.length <= 8 && score !== 0) {
-    const ahead = score > 0 ? me : opponent(me);
-    let distance = 0;
-    for (const i of pieces) {
-      if (ownerOf(board[i]) !== ahead || !isKing(board[i])) continue;
-      let nearest = SIZE;
-      for (const j of pieces) {
-        if (ownerOf(board[j]) === ahead) continue;
-        const d = Math.max(
-          Math.abs(Math.floor(i / SIZE) - Math.floor(j / SIZE)),
-          Math.abs((i % SIZE) - (j % SIZE)),
-        );
-        if (d < nearest) nearest = d;
-      }
-      distance += nearest;
-    }
-    score += (score > 0 ? -1 : 1) * distance * 3;
-  }
-  return score;
-}
-
-const WIN = 100000;
-const TIMEOUT = { timeout: true };
-
-// ctx: { me, rootReps, path (Map clave -> veces en la rama actual),
-//        deadline, nodes }
-function search(state, depth, alpha, beta, ctx) {
-  // Corta la búsqueda si se acabó el tiempo (se revisa cada 256 nodos).
-  if ((++ctx.nodes & 255) === 0 && Date.now() > ctx.deadline) throw TIMEOUT;
-
-  const { me } = ctx;
-  const moves = legalMoves(state);
-  if (moves.length === 0) {
-    // Quien no puede mover pierde; se prefiere ganar pronto y perder tarde.
-    return state.turn === me ? -WIN - depth : WIN + depth;
-  }
-  if (state.quiet >= QUIET_LIMIT) return 0;
-  if (depth <= 0 && state.chain === null) return evaluate(state.board, me);
-
-  const maximizing = state.turn === me;
-  let best = maximizing ? -Infinity : Infinity;
-  for (const move of moves) {
-    const score = searchMove(state, move, depth, alpha, beta, ctx);
-    if (maximizing) {
-      if (score > best) best = score;
-      if (best > alpha) alpha = best;
-    } else {
-      if (score < best) best = score;
-      if (best < beta) beta = best;
-    }
-    if (alpha >= beta) break;
-  }
-  return best;
-}
-
-// Valor de una jugada concreta, contando las repeticiones de posición.
-function searchMove(state, move, depth, alpha, beta, ctx) {
-  const child = applyMove(state, move, false);
-  // Solo una jugada de dama sin captura puede repetir una posición.
-  const reversible = move.captured === null && isKing(state.board[move.from]);
-  if (!reversible || child.chain !== null) return search(child, depth - 1, alpha, beta, ctx);
-
-  const key = positionKey(child.board, child.turn);
-  const onPath = ctx.path.get(key) || 0;
-  if ((ctx.rootReps[key] || 0) + onPath + 1 >= 3) {
-    // Tercera repetición: pierde quien acaba de mover.
-    return state.turn === ctx.me ? -WIN - depth : WIN + depth;
-  }
-  ctx.path.set(key, onPath + 1);
-  try {
-    return search(child, depth - 1, alpha, beta, ctx);
-  } finally {
-    ctx.path.set(key, onPath);
-  }
-}
-
-// Elige la jugada de la CPU profundizando poco a poco (2, 3, 4… jugadas)
-// hasta maxDepth o hasta agotar timeMs; así responde rápido en cualquier
-// celular y aprovecha el tiempo cuando la posición es sencilla.
-export function chooseMove(state, maxDepth = 8, random = Math.random, timeMs = 700) {
-  const moves = legalMoves(state);
-  if (moves.length === 0) return null;
-  if (moves.length === 1) return moves[0];
-
-  const ctx = {
-    me: state.turn,
-    rootReps: state.reps || {},
-    path: new Map(),
-    deadline: Infinity,
-    nodes: 0,
-  };
-  const start = Date.now();
-  let ordered = moves.map((move) => ({ move, score: 0 }));
-  let bestMoves = moves;
-
-  for (let depth = 1; depth <= maxDepth; depth++) {
-    // Las dos primeras profundidades siempre se completan.
-    ctx.deadline = depth <= 2 ? Infinity : start + timeMs;
-    let bestScore = -Infinity;
-    let candidates = [];
-    try {
-      for (const entry of ordered) {
-        // Ventana (mejor - 1, infinito): descarta rápido lo peor, pero da el
-        // valor exacto de las jugadas que igualan a la mejor.
-        entry.score = searchMove(state, entry.move, depth, bestScore - 1, Infinity, ctx);
-        if (entry.score > bestScore) {
-          bestScore = entry.score;
-          candidates = [entry.move];
-        } else if (entry.score === bestScore) {
-          candidates.push(entry.move);
-        }
-      }
-    } catch (error) {
-      if (error !== TIMEOUT) throw error;
-      ctx.path.clear();
-      break; // se queda con el resultado de la profundidad anterior
-    }
-    bestMoves = candidates;
-    // Con victoria o derrota forzada a la vista no hace falta mirar más lejos.
-    if (Math.abs(bestScore) >= WIN) break;
-    // Las mejores primero: la siguiente vuelta poda mucho más.
-    ordered = ordered.slice().sort((x, y) => y.score - x.score);
-  }
-  return bestMoves[Math.floor(random() * bestMoves.length)];
 }
