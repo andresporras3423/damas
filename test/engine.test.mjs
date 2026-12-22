@@ -63,7 +63,9 @@ assert.equal(winner(s), RED);
 // Tablas por repetición de jugadas de dama sin capturas.
 b = empty();
 b[at(0, 1)] = 'B'; b[at(7, 6)] = 'R';
-s = { board: b, turn: RED, chain: null, quiet: 80 };
+s = { board: b, turn: RED, chain: null, quiet: 99 };
+assert.equal(winner(s), null);
+s = { board: b, turn: RED, chain: null, quiet: 100 };
 assert.equal(winner(s), DRAW);
 assert.equal(endReason(s), 'quiet');
 

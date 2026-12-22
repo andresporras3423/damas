@@ -9,7 +9,7 @@ export const BLACK = 'b';
 export const DRAW = 'draw';
 
 // Jugadas seguidas de dama sin capturas tras las cuales la partida es tablas.
-const QUIET_LIMIT = 80;
+export const QUIET_LIMIT = 100; // 50 por lado
 
 export const ownerOf = (piece) => (piece ? piece.toLowerCase() : null);
 export const isKing = (piece) => piece === 'R' || piece === 'B';
@@ -140,7 +140,7 @@ export function winner(state) {
 }
 
 // Motivo del final: 'repetition' (la misma posición tres veces), 'moves'
-// (sin fichas o sin jugadas), 'quiet' (40 jugadas por lado sin capturas ni
+// (sin fichas o sin jugadas), 'quiet' (50 jugadas por lado sin capturas ni
 // avances de peón; son tablas) o null si la partida sigue.
 export function endReason(state) {
   if (repetitions(state) >= 3) return 'repetition';

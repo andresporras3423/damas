@@ -108,7 +108,7 @@ function Game() {
   );
 
   let status;
-  if (result === DRAW) status = 'Tablas: 40 jugadas sin capturas';
+  if (result === DRAW) status = 'Tablas: 50 jugadas sin capturas';
   else if (result !== null) {
     const how = endReason(state) === 'repetition' ? ' por repetición' : '';
     if (mode === 'cpu') status = result === CPU ? `Ganó la CPU${how}` : `¡Ganaste${how}!`;
