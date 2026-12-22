@@ -1,9 +1,11 @@
-// Motor de damas clásicas 8x8.
-// Tablero: arreglo de 64 casillas (índice = fila * 8 + columna).
+// Motor de damas con reglas clásicas en tablero de 10x10.
+// Tablero: arreglo de SIZE*SIZE casillas (índice = fila * SIZE + columna).
 // Fichas: 'r' / 'R' (rojas, peón / dama) y 'b' / 'B' (negras, peón / dama).
 // Las rojas empiezan abajo y avanzan hacia arriba; las negras al revés.
 
-export const SIZE = 8;
+export const SIZE = 10;
+// Filas de fichas por bando al empezar (quedan dos filas vacías en medio).
+const START_ROWS = SIZE / 2 - 1;
 export const RED = 'r';
 export const BLACK = 'b';
 export const DRAW = 'draw';
@@ -21,8 +23,8 @@ export function initialState() {
   for (let row = 0; row < SIZE; row++) {
     for (let col = 0; col < SIZE; col++) {
       if (!isDark(row, col)) continue;
-      if (row < 3) board[row * SIZE + col] = BLACK;
-      else if (row > 4) board[row * SIZE + col] = RED;
+      if (row < START_ROWS) board[row * SIZE + col] = BLACK;
+      else if (row >= SIZE - START_ROWS) board[row * SIZE + col] = RED;
     }
   }
   return { board, turn: RED, chain: null, quiet: 0, reps: { [positionKey(board, RED)]: 1 } };
@@ -98,7 +100,9 @@ export function legalMoves(state) {
   return captures.length > 0 ? captures : steps;
 }
 
-export function applyMove(state, move) {
+// trackReps = false omite el registro de repeticiones (la búsqueda de la CPU
+// lleva su propia cuenta, más barata).
+export function applyMove(state, move, trackReps = true) {
   const board = state.board.slice();
   let piece = board[move.from];
   const wasKing = isKing(piece);
@@ -122,6 +126,7 @@ export function applyMove(state, move) {
   // Tras una captura o un avance de peón ninguna posición anterior puede
   // repetirse, así que el registro de repeticiones empieza de cero.
   const turn = opponent(state.turn);
+  if (!trackReps) return { board, turn, chain: null, quiet, reps: null };
   const key = positionKey(board, turn);
   const previous = reversible && state.reps ? state.reps : {};
   const reps = { ...previous, [key]: (previous[key] || 0) + 1 };
@@ -180,7 +185,7 @@ function evaluate(board, me) {
       // Mantener la fila de atrás dificulta que el rival corone.
       if (advance === 0) value += 8;
     }
-    if (col >= 2 && col <= 5 && row >= 2 && row <= 5) value += 4;
+    if (col >= 2 && col <= SIZE - 3 && row >= 2 && row <= SIZE - 3) value += 4;
     score += ownerOf(piece) === me ? value : -value;
   }
 
@@ -207,54 +212,107 @@ function evaluate(board, me) {
   return score;
 }
 
-function search(state, depth, alpha, beta, me) {
-  // Tercera repetición: pierde quien acaba de mover (el rival de state.turn).
-  if (repetitions(state) >= 3) {
-    return state.turn === me ? 100000 + depth : -100000 - depth;
-  }
+const WIN = 100000;
+const TIMEOUT = { timeout: true };
+
+// ctx: { me, rootReps, path (Map clave -> veces en la rama actual),
+//        deadline, nodes }
+function search(state, depth, alpha, beta, ctx) {
+  // Corta la búsqueda si se acabó el tiempo (se revisa cada 256 nodos).
+  if ((++ctx.nodes & 255) === 0 && Date.now() > ctx.deadline) throw TIMEOUT;
+
+  const { me } = ctx;
   const moves = legalMoves(state);
   if (moves.length === 0) {
     // Quien no puede mover pierde; se prefiere ganar pronto y perder tarde.
-    return state.turn === me ? -100000 - depth : 100000 + depth;
+    return state.turn === me ? -WIN - depth : WIN + depth;
   }
   if (state.quiet >= QUIET_LIMIT) return 0;
   if (depth <= 0 && state.chain === null) return evaluate(state.board, me);
 
-  if (state.turn === me) {
-    let best = -Infinity;
-    for (const move of moves) {
-      best = Math.max(best, search(applyMove(state, move), depth - 1, alpha, beta, me));
-      alpha = Math.max(alpha, best);
-      if (alpha >= beta) break;
-    }
-    return best;
-  }
-  let best = Infinity;
+  const maximizing = state.turn === me;
+  let best = maximizing ? -Infinity : Infinity;
   for (const move of moves) {
-    best = Math.min(best, search(applyMove(state, move), depth - 1, alpha, beta, me));
-    beta = Math.min(beta, best);
+    const score = searchMove(state, move, depth, alpha, beta, ctx);
+    if (maximizing) {
+      if (score > best) best = score;
+      if (best > alpha) alpha = best;
+    } else {
+      if (score < best) best = score;
+      if (best < beta) beta = best;
+    }
     if (alpha >= beta) break;
   }
   return best;
 }
 
-export function chooseMove(state, depth = 6, random = Math.random) {
+// Valor de una jugada concreta, contando las repeticiones de posición.
+function searchMove(state, move, depth, alpha, beta, ctx) {
+  const child = applyMove(state, move, false);
+  // Solo una jugada de dama sin captura puede repetir una posición.
+  const reversible = move.captured === null && isKing(state.board[move.from]);
+  if (!reversible || child.chain !== null) return search(child, depth - 1, alpha, beta, ctx);
+
+  const key = positionKey(child.board, child.turn);
+  const onPath = ctx.path.get(key) || 0;
+  if ((ctx.rootReps[key] || 0) + onPath + 1 >= 3) {
+    // Tercera repetición: pierde quien acaba de mover.
+    return state.turn === ctx.me ? -WIN - depth : WIN + depth;
+  }
+  ctx.path.set(key, onPath + 1);
+  try {
+    return search(child, depth - 1, alpha, beta, ctx);
+  } finally {
+    ctx.path.set(key, onPath);
+  }
+}
+
+// Elige la jugada de la CPU profundizando poco a poco (2, 3, 4… jugadas)
+// hasta maxDepth o hasta agotar timeMs; así responde rápido en cualquier
+// celular y aprovecha el tiempo cuando la posición es sencilla.
+export function chooseMove(state, maxDepth = 8, random = Math.random, timeMs = 700) {
   const moves = legalMoves(state);
   if (moves.length === 0) return null;
   if (moves.length === 1) return moves[0];
 
-  const me = state.turn;
-  let bestScore = -Infinity;
-  let bestMoves = [];
-  for (const move of moves) {
-    // Ventana completa en la raíz para poder comparar empates con exactitud.
-    const score = search(applyMove(state, move), depth - 1, -Infinity, Infinity, me);
-    if (score > bestScore) {
-      bestScore = score;
-      bestMoves = [move];
-    } else if (score === bestScore) {
-      bestMoves.push(move);
+  const ctx = {
+    me: state.turn,
+    rootReps: state.reps || {},
+    path: new Map(),
+    deadline: Infinity,
+    nodes: 0,
+  };
+  const start = Date.now();
+  let ordered = moves.map((move) => ({ move, score: 0 }));
+  let bestMoves = moves;
+
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    // Las dos primeras profundidades siempre se completan.
+    ctx.deadline = depth <= 2 ? Infinity : start + timeMs;
+    let bestScore = -Infinity;
+    let candidates = [];
+    try {
+      for (const entry of ordered) {
+        // Ventana (mejor - 1, infinito): descarta rápido lo peor, pero da el
+        // valor exacto de las jugadas que igualan a la mejor.
+        entry.score = searchMove(state, entry.move, depth, bestScore - 1, Infinity, ctx);
+        if (entry.score > bestScore) {
+          bestScore = entry.score;
+          candidates = [entry.move];
+        } else if (entry.score === bestScore) {
+          candidates.push(entry.move);
+        }
+      }
+    } catch (error) {
+      if (error !== TIMEOUT) throw error;
+      ctx.path.clear();
+      break; // se queda con el resultado de la profundidad anterior
     }
+    bestMoves = candidates;
+    // Con victoria o derrota forzada a la vista no hace falta mirar más lejos.
+    if (Math.abs(bestScore) >= WIN) break;
+    // Las mejores primero: la siguiente vuelta poda mucho más.
+    ordered = ordered.slice().sort((x, y) => y.score - x.score);
   }
   return bestMoves[Math.floor(random() * bestMoves.length)];
 }

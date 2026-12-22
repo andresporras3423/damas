@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import {
   initialState, legalMoves, applyMove, winner, chooseMove, countPieces, endReason, losesByRepetition, positionKey,
-  RED, BLACK, DRAW,
+  RED, BLACK, DRAW, SIZE,
 } from '../src/engine.js';
 
-const empty = () => new Array(64).fill(null);
-const at = (row, col) => row * 8 + col;
+const empty = () => new Array(SIZE * SIZE).fill(null);
+const at = (row, col) => row * SIZE + col;
 
-// Posición inicial: 12 fichas por lado y 7 jugadas posibles para las rojas.
+// Posición inicial: 20 fichas por lado y 9 jugadas posibles para las rojas.
 let s = initialState();
-assert.deepEqual(countPieces(s.board), { r: 12, b: 12 });
-assert.equal(legalMoves(s).length, 7);
+assert.deepEqual(countPieces(s.board), { r: 20, b: 20 });
+assert.equal(legalMoves(s).length, 9);
+assert.equal(s.board.length, 100);
+assert.equal(s.board[at(9, 0)], 'r');
+assert.equal(s.board[at(0, 9)], 'b');
+assert.ok(s.board.slice(at(4, 0), at(6, 0)).every((p) => p === null));
 assert.equal(winner(s), null);
 
 // Captura obligatoria: si hay captura, es la única jugada.
@@ -47,6 +51,18 @@ s = { board: b, turn: RED, chain: null, quiet: 0 };
 s = applyMove(s, legalMoves(s)[0]);
 assert.equal(s.board[at(0, 3)], 'R');
 assert.equal(s.turn, BLACK);
+
+// Las negras coronan en la última fila (la 9), no antes.
+b = empty();
+b[at(7, 2)] = 'b'; b[at(0, 9)] = 'r';
+s = { board: b, turn: BLACK, chain: null, quiet: 0 };
+s = applyMove(s, legalMoves(s)[0]);
+assert.ok(s.board.includes('b') && !s.board.includes('B'));
+b = empty();
+b[at(8, 1)] = 'b'; b[at(0, 9)] = 'r';
+s = { board: b, turn: BLACK, chain: null, quiet: 0 };
+s = applyMove(s, legalMoves(s)[0]);
+assert.ok(s.board.includes('B'));
 
 // La dama se mueve y captura hacia atrás.
 b = empty();
@@ -129,12 +145,12 @@ for (let game = 0; game < 6; game++) {
   let plies = 0;
   while (winner(s) === null) {
     const t = Date.now();
-    const move = chooseMove(s, game < 2 ? 6 : 3, rand);
+    const move = chooseMove(s, game < 2 ? 8 : 4, rand, game < 2 ? 700 : Infinity);
     slowest = Math.max(slowest, Date.now() - t);
     assert.ok(legalMoves(s).some((m) => m.from === move.from && m.to === move.to));
     s = applyMove(s, move);
     const c = countPieces(s.board);
-    assert.ok(c.r <= 12 && c.b <= 12);
+    assert.ok(c.r <= 20 && c.b <= 20);
     assert.ok(++plies < 2000, 'la partida no termina');
   }
   console.log(`partida ${game + 1}: ${winner(s)} (${endReason(s)}) en ${plies} jugadas`);

@@ -65,7 +65,7 @@ function Game() {
     const timer = setTimeout(() => {
       const move = chooseMove(state);
       if (move) play(move);
-    }, 500);
+    }, 250);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cpuTurn, state]);
