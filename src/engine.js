@@ -130,17 +130,28 @@ export function applyMove(state, move) {
 
 // Devuelve RED, BLACK, DRAW o null si la partida sigue.
 export function winner(state) {
-  if (legalMoves(state).length === 0) return opponent(state.turn);
-  if (drawReason(state)) return DRAW;
+  const reason = endReason(state);
+  if (reason === null) return null;
+  if (reason === 'quiet') return DRAW;
+  // Por repetición pierde quien hizo la jugada que repitió la posición por
+  // tercera vez, es decir, gana quien tiene ahora el turno. Sin jugadas
+  // posibles pierde quien tiene el turno.
+  return reason === 'repetition' ? state.turn : opponent(state.turn);
+}
+
+// Motivo del final: 'repetition' (la misma posición tres veces), 'moves'
+// (sin fichas o sin jugadas), 'quiet' (40 jugadas por lado sin capturas ni
+// avances de peón; son tablas) o null si la partida sigue.
+export function endReason(state) {
+  if (repetitions(state) >= 3) return 'repetition';
+  if (legalMoves(state).length === 0) return 'moves';
+  if (state.quiet >= QUIET_LIMIT) return 'quiet';
   return null;
 }
 
-// Motivo de las tablas: 'repetition' (la misma posición tres veces),
-// 'quiet' (40 jugadas por lado sin capturas ni avances de peón) o null.
-export function drawReason(state) {
-  if (repetitions(state) >= 3) return 'repetition';
-  if (state.quiet >= QUIET_LIMIT) return 'quiet';
-  return null;
+// ¿Perdería el jugador en turno por repetición si hace esta jugada?
+export function losesByRepetition(state, move) {
+  return repetitions(applyMove(state, move)) >= 3;
 }
 
 export function countPieces(board) {
@@ -197,14 +208,16 @@ function evaluate(board, me) {
 }
 
 function search(state, depth, alpha, beta, me) {
+  // Tercera repetición: pierde quien acaba de mover (el rival de state.turn).
+  if (repetitions(state) >= 3) {
+    return state.turn === me ? 100000 + depth : -100000 - depth;
+  }
   const moves = legalMoves(state);
   if (moves.length === 0) {
     // Quien no puede mover pierde; se prefiere ganar pronto y perder tarde.
     return state.turn === me ? -100000 - depth : 100000 + depth;
   }
-  // Una posición ya vista cuenta como tablas: así la CPU evita repetir
-  // cuando va ganando y busca la repetición cuando va perdiendo.
-  if (state.quiet >= QUIET_LIMIT || repetitions(state) >= 2) return 0;
+  if (state.quiet >= QUIET_LIMIT) return 0;
   if (depth <= 0 && state.chain === null) return evaluate(state.board, me);
 
   if (state.turn === me) {

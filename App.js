@@ -4,7 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   BLACK, DRAW, RED, SIZE,
-  applyMove, chooseMove, countPieces, drawReason, initialState, isDark, isKing, legalMoves, ownerOf, winner,
+  applyMove, chooseMove, countPieces, endReason, initialState, isDark, isKing, legalMoves, losesByRepetition, ownerOf,
+  winner,
 } from './src/engine';
 
 const CPU = BLACK;
@@ -100,15 +101,22 @@ function Game() {
     setSelected(null);
   };
 
+  // Jugadas que harían perder por repetir la posición por tercera vez.
+  const repeatRisk = useMemo(
+    () => result === null && !cpuTurn && moves.some((m) => losesByRepetition(state, m)),
+    [state, moves, result, cpuTurn],
+  );
+
   let status;
-  if (result === DRAW) {
-    status = drawReason(state) === 'repetition' ? 'Tablas por repetición' : 'Tablas: 40 jugadas sin capturas';
-  }
+  if (result === DRAW) status = 'Tablas: 40 jugadas sin capturas';
   else if (result !== null) {
-    status = mode === 'cpu' ? (result === CPU ? 'Ganó la CPU' : '¡Ganaste!') : `¡Ganan las ${NAMES[result].toLowerCase()}!`;
+    const how = endReason(state) === 'repetition' ? ' por repetición' : '';
+    if (mode === 'cpu') status = result === CPU ? `Ganó la CPU${how}` : `¡Ganaste${how}!`;
+    else status = `¡Ganan las ${NAMES[result].toLowerCase()}${how}!`;
   } else if (cpuTurn) status = 'La CPU está pensando…';
   else if (state.chain !== null) status = 'Sigue capturando';
   else if (mustCapture) status = 'Captura obligatoria';
+  else if (repeatRisk) status = 'Ojo: repetir otra vez pierde';
   else status = mode === 'cpu' ? 'Tu turno' : `Turno de las ${NAMES[state.turn].toLowerCase()}`;
 
   const boardSize = Math.floor(Math.min(width - 24, height * 0.58, 560) / SIZE) * SIZE;

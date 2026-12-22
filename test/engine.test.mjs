@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  initialState, legalMoves, applyMove, winner, chooseMove, countPieces, drawReason, positionKey,
+  initialState, legalMoves, applyMove, winner, chooseMove, countPieces, endReason, losesByRepetition, positionKey,
   RED, BLACK, DRAW,
 } from '../src/engine.js';
 
@@ -65,9 +65,10 @@ b = empty();
 b[at(0, 1)] = 'B'; b[at(7, 6)] = 'R';
 s = { board: b, turn: RED, chain: null, quiet: 80 };
 assert.equal(winner(s), DRAW);
-assert.equal(drawReason(s), 'quiet');
+assert.equal(endReason(s), 'quiet');
 
-// Triple repetición: dos damas yendo y viniendo terminan en tablas.
+// Triple repetición: pierde quien repite la posición por tercera vez
+// (aquí las negras, que son quienes vuelven a la posición inicial).
 b = empty();
 b[at(0, 1)] = 'B'; b[at(7, 6)] = 'R';
 s = { board: b, turn: RED, chain: null, quiet: 0, reps: { [positionKey(b, RED)]: 1 } };
@@ -75,12 +76,25 @@ const shuffle = [[at(7, 6), at(6, 5)], [at(0, 1), at(1, 2)], [at(6, 5), at(7, 6)
 let shuffled = 0;
 while (winner(s) === null) {
   const [from, to] = shuffle[shuffled++ % 4];
-  s = applyMove(s, legalMoves(s).find((m) => m.from === from && m.to === to));
+  const move = legalMoves(s).find((m) => m.from === from && m.to === to);
+  assert.equal(losesByRepetition(s, move), shuffled === 8);
+  s = applyMove(s, move);
   assert.ok(shuffled < 20, 'la repetición no se detecta');
 }
-assert.equal(winner(s), DRAW);
-assert.equal(drawReason(s), 'repetition');
+assert.equal(winner(s), RED);
+assert.equal(endReason(s), 'repetition');
 assert.equal(shuffled, 8);
+
+// La CPU no hace la jugada que la haría perder por repetición.
+b = empty();
+b[at(0, 1)] = 'B'; b[at(7, 6)] = 'R';
+s = { board: b, turn: RED, chain: null, quiet: 0, reps: { [positionKey(b, RED)]: 1 } };
+for (let i = 0; i < 7; i++) {
+  const [from, to] = shuffle[i % 4];
+  s = applyMove(s, legalMoves(s).find((m) => m.from === from && m.to === to));
+}
+assert.equal(s.turn, BLACK);
+for (let i = 0; i < 20; i++) assert.equal(losesByRepetition(s, chooseMove(s)), false);
 
 // Una captura reinicia el registro de repeticiones.
 b = empty();
@@ -96,7 +110,7 @@ b[at(7, 0)] = 'B'; b[at(6, 3)] = 'B'; b[at(1, 6)] = 'R';
 s = { board: b, turn: BLACK, chain: null, quiet: 0 };
 let endgame = 0;
 while (winner(s) === null && endgame < 200) { s = applyMove(s, chooseMove(s)); endgame++; }
-console.log(`final 2 damas vs 1: ${winner(s)} (${drawReason(s) || 'sin jugadas'}) en ${endgame} jugadas`);
+console.log(`final 2 damas vs 1: ${winner(s)} (${endReason(s)}) en ${endgame} jugadas`);
 
 // La CPU toma una captura gratis y evita regalar fichas.
 b = empty();
@@ -121,7 +135,7 @@ for (let game = 0; game < 6; game++) {
     assert.ok(c.r <= 12 && c.b <= 12);
     assert.ok(++plies < 2000, 'la partida no termina');
   }
-  console.log(`partida ${game + 1}: ${winner(s)} en ${plies} jugadas`);
+  console.log(`partida ${game + 1}: ${winner(s)} (${endReason(s)}) en ${plies} jugadas`);
 }
 console.log(`jugada más lenta de la CPU: ${slowest} ms`);
 console.log('OK');
