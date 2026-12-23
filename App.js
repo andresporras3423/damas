@@ -12,7 +12,9 @@ import { chooseMove } from './src/ai';
 const CPU = BLACK;
 const NAMES = { r: 'Rojas', b: 'Negras' };
 // Niveles de la CPU: tiempo máximo para pensar cada jugada, en milisegundos.
-const LEVELS = [200, 400, 600, 800, 1000];
+// Cada nivel piensa el doble que el anterior.
+const LEVELS = [62.5, 125, 250, 500, 1000];
+const levelLabel = (ms) => (ms >= 1000 ? `${ms / 1000} s` : `${Math.round(ms)} ms`);
 
 const C = {
   bg: '#1c1714',
@@ -162,7 +164,7 @@ function Game() {
               <Text style={[styles.segmentText, level === index && styles.segmentTextOn]}>{index + 1}</Text>
             </Pressable>
           ))}
-          <Text style={styles.levelsTime}>{(LEVELS[level] / 1000).toFixed(1).replace('.', ',')} s</Text>
+          <Text style={styles.levelsTime}>{levelLabel(LEVELS[level])}</Text>
         </View>
       )}
 
