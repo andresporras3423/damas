@@ -11,6 +11,8 @@ import { chooseMove } from './src/ai';
 
 const CPU = BLACK;
 const NAMES = { r: 'Rojas', b: 'Negras' };
+// Niveles de la CPU: tiempo máximo para pensar cada jugada, en milisegundos.
+const LEVELS = [200, 400, 600, 800, 1000];
 
 const C = {
   bg: '#1c1714',
@@ -38,6 +40,7 @@ export default function App() {
 function Game() {
   const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState('cpu'); // 'cpu' | '2p'
+  const [level, setLevel] = useState(2); // índice en LEVELS
   const [history, setHistory] = useState(() => [{ state: initialState(), last: null }]);
   const [selected, setSelected] = useState(null);
 
@@ -64,12 +67,12 @@ function Game() {
   useEffect(() => {
     if (!cpuTurn) return undefined;
     const timer = setTimeout(() => {
-      const move = chooseMove(state);
+      const move = chooseMove(state, 30, Math.random, LEVELS[level]);
       if (move) play(move);
     }, 250);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cpuTurn, state]);
+  }, [cpuTurn, state, level]);
 
   const onSquare = (index) => {
     if (result !== null || cpuTurn) return;
@@ -120,7 +123,10 @@ function Game() {
   else if (repeatRisk) status = 'Ojo: repetir otra vez pierde';
   else status = mode === 'cpu' ? 'Tu turno' : `Turno de las ${NAMES[state.turn].toLowerCase()}`;
 
-  const boardSize = Math.floor(Math.min(width - 24, height * 0.58, 560) / SIZE) * SIZE;
+  // Alto que ocupan los demás elementos de la pantalla (la fila de niveles
+  // solo aparece contra la CPU).
+  const chrome = mode === 'cpu' ? 400 : 345;
+  const boardSize = Math.floor(Math.min(width - 24, height - chrome, 560) / SIZE) * SIZE;
   const cell = boardSize / SIZE;
 
   return (
@@ -142,6 +148,23 @@ function Game() {
           ))}
         </View>
       </View>
+
+      {mode === 'cpu' && (
+        <View style={styles.levels}>
+          <Text style={styles.levelsLabel}>Nivel</Text>
+          {LEVELS.map((ms, index) => (
+            <Pressable
+              key={ms}
+              testID={`level-${index + 1}`}
+              onPress={() => setLevel(index)}
+              style={[styles.levelItem, level === index && styles.segmentItemOn]}
+            >
+              <Text style={[styles.segmentText, level === index && styles.segmentTextOn]}>{index + 1}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.levelsTime}>{(LEVELS[level] / 1000).toFixed(1).replace('.', ',')} s</Text>
+        </View>
+      )}
 
       <PlayerRow
         player={BLACK}
@@ -288,6 +311,13 @@ const styles = StyleSheet.create({
   segmentItemOn: { backgroundColor: C.accent },
   segmentText: { color: C.muted, fontSize: 14, fontWeight: '600' },
   segmentTextOn: { color: C.bg },
+  levels: {
+    alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: C.panel, borderRadius: 12, paddingVertical: 4, paddingHorizontal: 14,
+  },
+  levelsLabel: { color: C.text, fontSize: 15, fontWeight: '700', marginRight: 4 },
+  levelItem: { minWidth: 40, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  levelsTime: { color: C.muted, fontSize: 14, marginLeft: 'auto', fontVariant: ['tabular-nums'] },
   player: {
     alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: C.panel, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14,
